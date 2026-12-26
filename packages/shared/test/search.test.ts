@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { filterSongs, isSearchableQuery, parseCsvKey, sampleSongs, searchSongs, searchTypeForQuery, sortSongs } from "../src";
+import { filterSongs, isSearchableQuery, parseCsvKey, searchSongs, searchTypeForQuery, sortSongs } from "../src";
+import { sampleSongs } from "../src/sample";
 import { getHangulChoseong, normalizeNumber, normalizeText } from "../src/normalize";
 
 describe("normalization", () => {

@@ -13,6 +13,13 @@
       "development": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./sample": {
+      "types": "./src/sample.ts",
+      "browser": "./src/sample.ts",
+      "development": "./src/sample.ts",
+      "import": "./dist/sample.js",
+      "default": "./dist/sample.js"
     }
   },
   "scripts": {

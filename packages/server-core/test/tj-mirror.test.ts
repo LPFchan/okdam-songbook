@@ -83,6 +83,21 @@ describe("TJ D1 mirror", () => {
     await database.sqlite.prepare("UPDATE tj_mirror_songs SET title='' WHERE tj_number='10001'").run();
     expect(await mirror.get(source)).toBeNull();
   });
+
+  it("writes a snapshot in a single atomic batch() call", async () => {
+    const database = openFakeDatabase();
+    const batchSpy = vi.spyOn(database.sqlite, "batch");
+    const prepareSpy = vi.spyOn(database.sqlite, "prepare");
+    const mirror = createTjSearchMirror(database.sqlite);
+    const source = "https://www.tjmedia.com/song/accompaniment_search?batched";
+    const first = result(source, "hello", "10001");
+    const second = result(source, "hello", "10002");
+    await mirror.replace({ ...first, candidates: [first.candidates[0]!, second.candidates[0]!] }, "2026-08-20T00:00:00.000Z", "2026-08-20T00:00:00.000Z");
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    expect(batchSpy.mock.calls[0]![0]).toHaveLength(6);
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect((await mirror.get(source))?.result.candidates.map((candidate) => candidate.tjNumber)).toEqual(["10001", "10002"]);
+  });
 });
 
 describe("TJ mirror adapter", () => {

@@ -12,7 +12,6 @@ import {
   readingGenerateResultSchema,
   recommendationGroupSchema,
   recommendationResultSchema,
-  sampleSongs,
   songSchema,
   tjAddResultSchema,
   tjLookupResultSchema,
@@ -46,7 +45,12 @@ function normalizeTjDuplicateText(value: string): string {
 
 /** Mock data is intended for local tests only; production sets this to false. */
 export function mockMode(): boolean {
-  return (import.meta.env.VITE_ENABLE_MOCK_API ?? "false") === "true";
+  return import.meta.env.VITE_ENABLE_MOCK_API === "true";
+}
+
+async function loadSampleSongs(): Promise<Song[]> {
+  const { sampleSongs } = await import("@songbook/shared/sample");
+  return sampleSongs;
 }
 
 export class ParsedApiError extends Error {
@@ -103,9 +107,9 @@ function nowIso(): string {
 }
 
 export async function fetchPublicData(): Promise<PublicData> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
     return publicDataSchema.parse({
-      songs: sampleSongs,
+      songs: await loadSampleSongs(),
       serverVersion: "mock-1",
       updatedAt: nowIso()
     });
@@ -114,12 +118,12 @@ export async function fetchPublicData(): Promise<PublicData> {
 }
 
 export async function fetchCurrentUser(): Promise<CurrentUser> {
-  if (mockMode()) return currentUserSchema.parse({ subject: "auth.lost.plus:mock", email: "allowed@example.com", displayName: "마리", role: "allowed" });
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") return currentUserSchema.parse({ subject: "auth.lost.plus:mock", email: "allowed@example.com", displayName: "마리", role: "allowed" });
   return request("/api/me", { method: "GET" }, (data) => currentUserSchema.parse(data));
 }
 
 export async function fetchFavoriteSongIds(ownerSubject: string): Promise<FavoriteList> {
-  if (mockMode()) return favoriteListSchema.parse({ ownerSubject, songIds: [...mockFavoriteSongIds] });
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") return favoriteListSchema.parse({ ownerSubject, songIds: [...mockFavoriteSongIds] });
   return request("/api/favorites", {
     method: "GET",
     headers: { "X-Songbook-Owner-Subject": ownerSubject }
@@ -127,7 +131,7 @@ export async function fetchFavoriteSongIds(ownerSubject: string): Promise<Favori
 }
 
 export async function setSongFavorite(songId: string, favorite: boolean, clientRequestId: string, ownerSubject: string): Promise<FavoriteSetResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
     if (favorite) mockFavoriteSongIds.add(songId);
     else mockFavoriteSongIds.delete(songId);
     return favoriteSetResultSchema.parse({ ownerSubject, songId, favorite });
@@ -140,7 +144,7 @@ export async function setSongFavorite(songId: string, favorite: boolean, clientR
 }
 
 export async function createPerformance(songId: string, clientRequestId: string, ownerSubject: string, performedAt = nowIso()): Promise<{ id: string; duplicate?: boolean }> {
-  if (mockMode()) return { id: `mock-${clientRequestId}` };
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") return { id: `mock-${clientRequestId}` };
   return request("/api/performances", {
     method: "POST",
     headers: { "X-Songbook-Owner-Subject": ownerSubject },
@@ -149,7 +153,7 @@ export async function createPerformance(songId: string, clientRequestId: string,
 }
 
 export async function cancelPerformance(performanceId: string, clientRequestId: string, ownerSubject: string): Promise<void> {
-  if (mockMode()) return;
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") return;
   await request(`/api/performances/${encodeURIComponent(performanceId)}`, {
     method: "DELETE",
     headers: { "X-Songbook-Owner-Subject": ownerSubject },
@@ -158,7 +162,8 @@ export async function cancelPerformance(performanceId: string, clientRequestId: 
 }
 
 export async function upsertSong(song: Partial<Song>, clientRequestId: string, ownerSubject: string): Promise<Song> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     return songSchema.parse({
       ...(sampleSongs.find((item) => item.id === song.id) ?? sampleSongs[0]),
       ...song,
@@ -183,7 +188,8 @@ export async function upsertSong(song: Partial<Song>, clientRequestId: string, o
 }
 
 export async function lookupTjSong(input: TjLookupRequest): Promise<TjLookupResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     const candidate = sampleSongs.find((song) => song.tjNumber === input.tjNumber);
     return tjLookupResultSchema.parse({
       query: input.tjNumber,
@@ -213,7 +219,8 @@ export async function lookupTjSong(input: TjLookupRequest): Promise<TjLookupResu
 }
 
 export async function searchTjSongs(input: TjSearchRequest): Promise<TjSearchResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     const query = input.query.toLocaleLowerCase();
     const candidates = sampleSongs
       .filter((song) => `${song.title} ${song.artist}`.toLocaleLowerCase().includes(query))
@@ -243,9 +250,10 @@ export async function searchTjSongs(input: TjSearchRequest): Promise<TjSearchRes
 }
 
 export async function addTjSong(candidate: TjSongCandidate, clientRequestId: string, ownerSubject: string): Promise<TjAddResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
     const replay = mockTjAdds.get(clientRequestId);
     if (replay) return replay;
+    const sampleSongs = await loadSampleSongs();
     const duplicate = sampleSongs.find((song) => song.tjNumber === candidate.tjNumber || (
       normalizeTjDuplicateText(song.title) === normalizeTjDuplicateText(candidate.title)
       && normalizeTjDuplicateText(song.artist) === normalizeTjDuplicateText(candidate.artist)
@@ -290,7 +298,8 @@ const mockDamExtras: DamSongCandidate[] = [
 ].map(([damNumber, title, artist]) => ({ damNumber: damNumber!, title: title!, artist: artist!, titleYomi: "", artistYomi: "", sourceUrl: damSongUrl(damNumber!) }));
 
 export async function searchDamSongs(input: DamSearchRequest): Promise<DamSearchResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     const number = isDamNumberQuery(input.query) ? normalizeDamNumber(input.query) : null;
     const query = normalizeTjDuplicateText(input.query);
     const fromSamples = sampleSongs
@@ -308,9 +317,10 @@ export async function searchDamSongs(input: DamSearchRequest): Promise<DamSearch
 }
 
 export async function addDamSong(candidate: DamSongCandidate, clientRequestId: string, ownerSubject: string): Promise<DamAddResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
     const replay = mockDamAdds.get(clientRequestId);
     if (replay) return replay;
+    const sampleSongs = await loadSampleSongs();
     const duplicate = sampleSongs.find((song) => song.damNumber === candidate.damNumber);
     const song = duplicate ? null : await upsertSong({
       damNumber: candidate.damNumber,
@@ -336,7 +346,8 @@ export async function addDamSong(candidate: DamSongCandidate, clientRequestId: s
 }
 
 export async function deleteSong(song: Pick<Song, "id">, clientRequestId: string, ownerSubject: string): Promise<Song> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     const index = sampleSongs.findIndex((item) => item.id === song.id);
     if (index < 0) throw new Error("삭제할 곡을 찾지 못했어요.");
     const [removed] = sampleSongs.splice(index, 1);
@@ -350,7 +361,7 @@ export async function deleteSong(song: Pick<Song, "id">, clientRequestId: string
 }
 
 export async function generateReading(input: { title: string; artist: string }, ownerSubject: string): Promise<{ titleReadingKo: string; artistReadingKo: string }> {
-  if (mockMode()) return { titleReadingKo: input.title, artistReadingKo: input.artist };
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") return { titleReadingKo: input.title, artistReadingKo: input.artist };
   return request("/api/readings/generate", {
     method: "POST",
     headers: { "X-Songbook-Owner-Subject": ownerSubject },
@@ -359,7 +370,8 @@ export async function generateReading(input: { title: string; artist: string }, 
 }
 
 export async function fetchRecommendations(input: RecommendationRequest): Promise<RecommendationResult> {
-  if (mockMode()) {
+  if (import.meta.env.VITE_ENABLE_MOCK_API === "true") {
+    const sampleSongs = await loadSampleSongs();
     const artists = [...new Set(sampleSongs.filter((song) => song.performerIds.some((id) => input.performerIds.includes(id))).map((song) => song.artist))];
     const remaining = artists.filter((artist) => !input.exclude?.includes(artist));
     const groups = remaining.slice(0, 5).map((artist) => {

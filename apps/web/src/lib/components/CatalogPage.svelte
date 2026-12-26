@@ -28,7 +28,6 @@
     subscribeQueue,
     type QueueCounts
   } from "../offlineQueue";
-  import type { OfflineQueueItem } from "../db";
   import { auth, AuthRequiredError } from "../auth.svelte";
   import { onlineStatus } from "../online.svelte";
   import { today } from "../today.svelte";
@@ -98,6 +97,7 @@
     if (page.url.searchParams.get("tab") === "settings") {
       const next = new URL(page.url);
       next.searchParams.delete("tab");
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- clones page.url to update query params only
       void goto(next, { replaceState: true, noScroll: true, keepFocus: true });
     }
 
@@ -544,6 +544,7 @@
     editingSong = tab === "add" ? song : null;
     const next = new URL(page.url);
     next.searchParams.set("tab", tab);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- clones page.url to update query params only
     void goto(next, { noScroll: true, keepFocus: true });
   }
 
@@ -551,6 +552,7 @@
     editingSong = null;
     const next = new URL(page.url);
     next.searchParams.delete("tab");
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- clones page.url to update query params only
     void goto(next, { replaceState: true, noScroll: true, keepFocus: true });
   }
 

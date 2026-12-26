@@ -49,4 +49,48 @@ describe("D1 executor", () => {
     expect(await database.sqlite.prepare("SELECT flag FROM items WHERE id=?").get("e")).toEqual({ flag: 1 });
     expect(await database.sqlite.prepare("SELECT flag FROM items WHERE id=?").get("f")).toEqual({ flag: null });
   });
+
+  it("runs batch() atomically, sanitizes params, and keeps bind() immutable", async () => {
+    const d1 = fakeD1();
+    const prepared = d1.prepare("INSERT INTO items (id, label, flag) VALUES (?, ?, ?)");
+    const first = prepared.bind("g", "one", 1);
+    const second = prepared.bind("h", "two", 0);
+    await d1.batch([first, second]);
+    const database = openD1Database(d1);
+    expect(await database.sqlite.prepare("SELECT id, label, flag FROM items ORDER BY id").all()).toEqual([
+      { id: "g", label: "one", flag: 1 },
+      { id: "h", label: "two", flag: 0 }
+    ]);
+
+    await database.sqlite.batch([
+      { sql: "INSERT INTO items (id, label, flag) VALUES (?, ?, ?)", params: ["i", "three", true] },
+      { sql: "INSERT INTO items (id, label, flag) VALUES (?, ?, ?)", params: ["j", "four", undefined] }
+    ]);
+    expect(await database.sqlite.prepare("SELECT flag FROM items WHERE id=?").get("i")).toEqual({ flag: 1 });
+    expect(await database.sqlite.prepare("SELECT flag FROM items WHERE id=?").get("j")).toEqual({ flag: null });
+
+    await expect(database.sqlite.batch([
+      { sql: "INSERT INTO items (id, label) VALUES (?, ?)", params: ["k", "rolled-back"] },
+      { sql: "INSERT INTO items (id, label) VALUES (?, ?)", params: ["g", "duplicate-pk"] }
+    ])).rejects.toThrow();
+    expect(await database.sqlite.prepare("SELECT label FROM items WHERE id=?").get("k")).toBeUndefined();
+  });
+
+  it("chunks batches larger than 100 statements to stay under D1's limit", async () => {
+    const d1 = fakeD1();
+    const batchSizes: number[] = [];
+    const originalBatch = d1.batch.bind(d1);
+    d1.batch = async (statements) => {
+      batchSizes.push(statements.length);
+      return originalBatch(statements);
+    };
+    const database = openD1Database(d1);
+    const statements = Array.from({ length: 120 }, (_, i) => ({
+      sql: "INSERT INTO items (id, label) VALUES (?, ?)",
+      params: [`item-${i}`, `label-${i}`]
+    }));
+    await database.sqlite.batch(statements);
+    expect(batchSizes).toEqual([100, 20]);
+    expect(await database.sqlite.prepare("SELECT COUNT(*) AS count FROM items").get()).toEqual({ count: 120 });
+  });
 });

@@ -4,18 +4,26 @@
  * better-sqlite3 database behind a D1-shaped binding. Statements use
  * positional `?` parameters only.
  */
+export type SqlRow = Record<string, unknown>;
+
+export interface SqlBatchStatement {
+  sql: string;
+  params?: readonly unknown[];
+}
+
 export interface SqlRunResult {
   changes: number;
 }
 
 export interface SqliteStatement {
   run(...params: unknown[]): Promise<SqlRunResult> | SqlRunResult;
-  get<T = Record<string, unknown>>(...params: unknown[]): Promise<T | undefined> | T | undefined;
-  all<T = Record<string, unknown>>(...params: unknown[]): Promise<T[]> | T[];
+  get(...params: unknown[]): Promise<SqlRow | undefined> | SqlRow | undefined;
+  all(...params: unknown[]): Promise<SqlRow[]> | SqlRow[];
 }
 
 export interface SqlExecutor {
   prepare(sql: string): SqliteStatement;
+  batch(statements: readonly SqlBatchStatement[]): Promise<void>;
   transaction<T>(operation: () => Promise<T> | T): Promise<T>;
 }
 

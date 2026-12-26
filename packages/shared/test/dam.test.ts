@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDamKeywordRequest, damSearchRequestSchema, rankDamCandidates, isDamNumberQuery, normalizeDamNumber, parseDamDetailResponse, parseDamKeywordResponse, sampleSongs, searchSongs, sortSongs } from "../src/index.js";
+import { buildDamKeywordRequest, damSearchRequestSchema, rankDamCandidates, isDamNumberQuery, normalizeDamNumber, parseDamDetailResponse, parseDamKeywordResponse, searchSongs, sortSongs } from "../src/index.js";
+import { sampleSongs } from "../src/sample.js";
 
 describe("DAM numbers", () => {
   it("normalizes the ways people type a request number", () => {
