@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import {
   currentUserSchema,
+  damAddRequestSchema,
   damSearchRequestSchema,
-  damSongCandidateSchema,
   favoriteListSchema,
   favoriteSetRequestSchema,
   favoriteSetResultSchema,
@@ -16,9 +16,9 @@ import {
   songCreateRequestSchema,
   songDeleteRequestSchema,
   songUpdateRequestSchema,
+  tjAddRequestSchema,
   tjLookupRequestSchema,
   tjSearchRequestSchema,
-  tjSongCandidateSchema,
   type CurrentUser
 } from "@songbook/shared";
 import type { SongbookDatabaseBase } from "@songbook/server-core";
@@ -34,7 +34,6 @@ import {
   type SongbookService,
   type TjAdapter
 } from "@songbook/server-core";
-import { z } from "zod";
 import {
   createCommonAuthRoleResolver,
   type McpAuthAdapter,
@@ -425,12 +424,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return options.tj.lookup(parsed.data);
   }));
   app.post("/api/tj/add", (c) => mutate(c, async (actor) => {
-    const body = await c.req.json();
-    const parsed = z.object({ candidate: z.unknown(), clientRequestId: z.string().uuid() }).safeParse(body);
+    const parsed = tjAddRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) throw parsed.error;
-    const candidate = tjSongCandidateSchema.safeParse(parsed.data.candidate);
-    if (!candidate.success) throw candidate.error;
-    return await service.createTjSong(actor, candidate.data, parsed.data.clientRequestId);
+    return await service.createTjSong(actor, parsed.data.candidate, parsed.data.clientRequestId);
   }, true));
 
   app.post("/api/dam/search", (c) => mutate(c, async () => {
@@ -440,7 +436,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return options.dam.search(parsed.data);
   }));
   app.post("/api/dam/add", (c) => mutate(c, async (actor) => {
-    const parsed = z.object({ candidate: damSongCandidateSchema, clientRequestId: z.string().uuid() }).safeParse(await c.req.json());
+    const parsed = damAddRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) throw parsed.error;
     return await service.createDamSong(actor, parsed.data.candidate, parsed.data.clientRequestId);
   }, true));

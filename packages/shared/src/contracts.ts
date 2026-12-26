@@ -1,9 +1,10 @@
 import { z } from "zod";
 import {
   currentUserSchema,
+  dedupPerformerIds,
   performanceSchema,
   publicDataSchema,
-  songSchema,
+  songFieldShapes,
   userRoleSchema
 } from "./schemas.js";
 import {
@@ -54,7 +55,7 @@ export const apiEnvelopeSchema = z.object({
   serverTime: z.string().datetime({ offset: true })
 });
 
-export const apiSuccessSchema = <T extends z.ZodTypeAny>(data: T) => z.object({
+export const apiSuccessSchema = <T extends z.ZodType>(data: T) => z.object({
   ok: z.literal(true),
   data,
   error: z.null(),
@@ -160,26 +161,45 @@ export const performanceCancelRequestSchema = z.object({
   expectedVersion: z.number().int().nonnegative().optional()
 });
 
-export const songCreateRequestSchema = songSchema.omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-  deletedAt: true,
-  version: true,
-  lastPerformedAt: true,
-  lastPerformedByName: true,
-  performanceCount: true
-}).extend({
+export const songCreateRequestSchema = z.object({
+  tjNumber: songFieldShapes.tjNumber.default(""),
+  damNumber: songFieldShapes.damNumber.default(""),
+  title: songFieldShapes.title,
+  titleReadingKo: songFieldShapes.titleReadingKo.default(""),
+  artist: songFieldShapes.artist,
+  artistReadingKo: songFieldShapes.artistReadingKo.default(""),
+  country: songFieldShapes.country.default(""),
+  recommendedKey: songFieldShapes.recommendedKey.default(null),
+  performerIds: songFieldShapes.performerIds.default([]).transform(dedupPerformerIds),
+  memo: songFieldShapes.memo.default(""),
+  sourceType: songFieldShapes.sourceType.default(""),
+  sourceReference: songFieldShapes.sourceReference.default(""),
+  createdByName: z.string().trim().max(80).default(""),
+  updatedByName: z.string().trim().max(80).default(""),
   clientRequestId: z.string().uuid()
 });
 
-export const songUpdateRequestSchema = songCreateRequestSchema.partial().extend({
+export const songUpdateRequestSchema = z.object({
+  ...z.object(songFieldShapes).partial().shape,
+  performerIds: songFieldShapes.performerIds.transform(dedupPerformerIds).optional(),
+  createdByName: z.string().trim().max(80).optional(),
+  updatedByName: z.string().trim().max(80).optional(),
   id: z.string().min(1),
   clientRequestId: z.string().uuid()
 });
 
 export const songDeleteRequestSchema = z.object({
   songId: z.string().min(1),
+  clientRequestId: z.string().uuid()
+});
+
+export const tjAddRequestSchema = z.object({
+  candidate: tjSongCandidateSchema,
+  clientRequestId: z.string().uuid()
+});
+
+export const damAddRequestSchema = z.object({
+  candidate: damSongCandidateSchema,
   clientRequestId: z.string().uuid()
 });
 
@@ -238,15 +258,9 @@ export const apiActionContractSchema = z.object({
   readingGenerate: readingGenerateInputSchema,
   tjLookup: tjLookupRequestSchema,
   tjSearch: tjSearchRequestSchema,
-  tjAdd: z.object({
-    candidate: tjSongCandidateSchema,
-    clientRequestId: z.string().uuid()
-  }),
+  tjAdd: tjAddRequestSchema,
   damSearch: damSearchRequestSchema,
-  damAdd: z.object({
-    candidate: damSongCandidateSchema,
-    clientRequestId: z.string().uuid()
-  })
+  damAdd: damAddRequestSchema
 });
 
 export type PerformanceCreateRequest = z.infer<typeof performanceCreateRequestSchema>;

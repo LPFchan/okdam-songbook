@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { performerOrder } from "./performers.js";
+import { performerOrder, type PerformerId } from "./performers.js";
 
 export const userRoleSchema = z.literal("allowed");
 export const performerIdSchema = z.enum(performerOrder);
@@ -9,27 +9,47 @@ export const recommendedKeySchema = z.object({
   offset: z.number().int().min(-12).max(12)
 });
 
+// Editable song field validators without defaults or transforms so partial
+// updates never materialize defaults on omitted keys (Zod v4 applies defaults
+// inside `.partial()`) and MCP JSON Schema generation stays representable.
+export const songFieldShapes = {
+  tjNumber: z.string().trim().regex(/^\d*$/u),
+  damNumber: z.string().trim().regex(/^(?:\d{4}-\d{2})?$/u),
+  title: z.string().trim().min(1).max(300),
+  titleReadingKo: z.string().trim().max(300),
+  artist: z.string().trim().min(1).max(300),
+  artistReadingKo: z.string().trim().max(300),
+  country: z.string().trim().max(80),
+  recommendedKey: recommendedKeySchema.nullable(),
+  performerIds: z.array(performerIdSchema),
+  memo: z.string().trim().max(4000),
+  sourceType: z.string().trim().max(80),
+  sourceReference: z.string().trim().max(300)
+};
+
+export const dedupPerformerIds = (ids: PerformerId[]): PerformerId[] => Array.from(new Set(ids));
+
 export const songSchema = z.object({
   id: z.string().min(1),
-  tjNumber: z.string().trim().regex(/^\d*$/).optional().default(""),
-  damNumber: z.string().trim().regex(/^(?:\d{4}-\d{2})?$/).optional().default(""),
-  title: z.string().trim().min(1).max(300),
-  titleReadingKo: z.string().trim().max(300).optional().default(""),
-  artist: z.string().trim().min(1).max(300),
-  artistReadingKo: z.string().trim().max(300).optional().default(""),
-  country: z.string().trim().max(80).optional().default(""),
-  recommendedKey: recommendedKeySchema.nullable().default(null),
-  performerIds: z.array(performerIdSchema).default([]).transform((ids) => Array.from(new Set(ids))),
-  memo: z.string().trim().max(4000).optional().default(""),
-  sourceType: z.string().trim().max(80).optional().default(""),
-  sourceReference: z.string().trim().max(300).optional().default(""),
-  createdByName: z.string().trim().max(80).optional().default(""),
-  createdAt: z.string().trim().optional().default(""),
-  updatedByName: z.string().trim().max(80).optional().default(""),
-  updatedAt: z.string().trim().optional().default(""),
-  deletedAt: z.string().trim().optional().default(""),
+  tjNumber: songFieldShapes.tjNumber.default(""),
+  damNumber: songFieldShapes.damNumber.default(""),
+  title: songFieldShapes.title,
+  titleReadingKo: songFieldShapes.titleReadingKo.default(""),
+  artist: songFieldShapes.artist,
+  artistReadingKo: songFieldShapes.artistReadingKo.default(""),
+  country: songFieldShapes.country.default(""),
+  recommendedKey: songFieldShapes.recommendedKey.default(null),
+  performerIds: songFieldShapes.performerIds.default([]).transform(dedupPerformerIds),
+  memo: songFieldShapes.memo.default(""),
+  sourceType: songFieldShapes.sourceType.default(""),
+  sourceReference: songFieldShapes.sourceReference.default(""),
+  createdByName: z.string().trim().max(80).default(""),
+  createdAt: z.string().trim().default(""),
+  updatedByName: z.string().trim().max(80).default(""),
+  updatedAt: z.string().trim().default(""),
+  deletedAt: z.string().trim().default(""),
   version: z.number().int().nonnegative().default(1),
-  lastPerformedAt: z.string().trim().optional().default(""),
+  lastPerformedAt: z.string().trim().default(""),
   lastPerformedByName: z.string().trim().max(80).optional(),
   performanceCount: z.number().int().nonnegative().default(0)
 });

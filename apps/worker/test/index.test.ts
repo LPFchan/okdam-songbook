@@ -136,15 +136,41 @@ describe("okdam-songbook Worker", () => {
     const workerEnv = env();
     const headers = { ...identity, Origin: origin, "Content-Type": "application/json", "X-Songbook-Owner-Subject": "auth.lost.plus:42" };
     const created = await fetchWorker(new Request(`${origin}/api/songs`, {
-      method: "POST", headers, body: JSON.stringify({ title: "Worker song", artist: "Artist", clientRequestId: crypto.randomUUID() })
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        tjNumber: "54321",
+        title: "Worker song",
+        artist: "Artist",
+        country: "일본",
+        performerIds: ["yeowool"],
+        memo: "keep me",
+        clientRequestId: crypto.randomUUID()
+      })
     }), workerEnv);
     expect(created.status).toBe(200);
+    const song = await envelopeData<{ id: string }>(created);
+    const patched = await fetchWorker(new Request(`${origin}/api/songs/${song.id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ title: "Worker song (edited)", clientRequestId: crypto.randomUUID() })
+    }), workerEnv);
+    expect(patched.status).toBe(200);
+    expect(await envelopeData(patched)).toMatchObject({
+      id: song.id,
+      tjNumber: "54321",
+      title: "Worker song (edited)",
+      artist: "Artist",
+      country: "일본",
+      performerIds: ["yeowool"],
+      memo: "keep me"
+    });
     const crossOrigin = await fetchWorker(new Request(`${origin}/api/songs`, {
       method: "POST", headers: { ...headers, Origin: "https://evil.example" }, body: JSON.stringify({ title: "Nope", artist: "Artist", clientRequestId: crypto.randomUUID() })
     }), workerEnv);
     expect(crossOrigin.status).toBe(403);
     const catalog = await fetchWorker(get("/api/catalog"), workerEnv);
-    expect((await envelopeData<{ songs: { title: string }[] }>(catalog)).songs.map((song) => song.title)).toEqual(["Worker song"]);
+    expect((await envelopeData<{ songs: { title: string }[] }>(catalog)).songs.map((entry) => entry.title)).toEqual(["Worker song (edited)"]);
   });
 
   it("refuses to start without ORIGIN", async () => {

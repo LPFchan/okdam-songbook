@@ -4,9 +4,8 @@ import {
   damSongCandidateSchema,
   performanceCancelRequestSchema,
   performanceCreateRequestSchema,
-  performerOrder,
   songCreateRequestSchema,
-  songDeleteRequestSchema,
+  songFieldShapes,
   songUpdateRequestSchema,
   tjSongCandidateSchema,
   type McpScope,
@@ -15,7 +14,7 @@ import {
 } from "@songbook/shared";
 import type { DamAdapter, RequestActor, SongbookService, TjAdapter } from "@songbook/server-core";
 import { combinedSongSearch } from "@songbook/server-core";
-import { z } from "zod/v4";
+import { z } from "zod";
 
 export interface StatelessMcpContract {
   revision: McpProtocolRevision;
@@ -95,65 +94,14 @@ const searchInput = z.object({
 
 const getSongInput = z.object({ id: z.string().min(1).max(200) });
 
-const keySelectionInput = z.object({
-  baseMode: z.enum(["original", "male", "female"]),
-  offset: z.number().int().min(-12).max(12)
-}).nullable().default(null);
-
-const performanceInput = z.object({
-  songId: z.string().min(1).max(200),
-  performedAt: z.string().datetime({ offset: true }).optional(),
-  keySelection: keySelectionInput,
-  memo: z.string().trim().max(1000).default(""),
-  clientRequestId: z.string().uuid()
+const performanceInput = performanceCreateRequestSchema.omit({ expectedVersion: true }).extend({
+  songId: z.string().min(1).max(200)
 });
 
-const cancelInput = z.object({
+const cancelInput = performanceCancelRequestSchema.extend({
   performanceId: z.string().min(1).max(200),
-  expectedVersion: z.number().int().nonnegative().default(1),
-  clientRequestId: z.string().uuid()
+  expectedVersion: z.number().int().nonnegative().default(1)
 });
-
-const tjCandidateInput = z.object({
-  tjNumber: z.string().regex(/^\d+$/u),
-  title: z.string().trim().min(1).max(300),
-  artist: z.string().trim().min(1).max(300),
-  lyricist: z.string().trim().max(300).default(""),
-  composer: z.string().trim().max(300).default(""),
-  sourceUrl: z.string().url()
-});
-
-const damCandidateInput = z.object({
-  damNumber: z.string().regex(/^\d{4}-\d{2}$/u),
-  title: z.string().trim().min(1).max(300),
-  artist: z.string().trim().min(1).max(300),
-  titleYomi: z.string().trim().max(300).default(""),
-  artistYomi: z.string().trim().max(300).default(""),
-  sourceUrl: z.string().url()
-});
-
-const recommendedKeyInput = z.object({
-  baseMode: z.enum(["original", "male", "female"]),
-  offset: z.number().int().min(-12).max(12)
-});
-
-// Base field shapes carry no defaults: zod v4 applies a default even inside
-// .optional(), so a shared default would make update_song blank every field
-// the caller left out.
-const songFieldShapes = {
-  tjNumber: z.string().trim().regex(/^\d*$/u),
-  damNumber: z.string().trim().regex(/^(?:\d{4}-\d{2})?$/u),
-  title: z.string().trim().min(1).max(300),
-  titleReadingKo: z.string().trim().max(300),
-  artist: z.string().trim().min(1).max(300),
-  artistReadingKo: z.string().trim().max(300),
-  country: z.string().trim().max(80),
-  recommendedKey: recommendedKeyInput.nullable(),
-  performerIds: z.array(z.enum(performerOrder)),
-  memo: z.string().trim().max(4000),
-  sourceType: z.string().trim().max(80),
-  sourceReference: z.string().trim().max(300)
-};
 
 const createSongInput = z.object({
   tjNumber: songFieldShapes.tjNumber.default(""),
@@ -169,8 +117,8 @@ const createSongInput = z.object({
   sourceType: songFieldShapes.sourceType.default(""),
   sourceReference: songFieldShapes.sourceReference.default(""),
   clientRequestId: z.string().uuid(),
-  tjCandidate: tjCandidateInput.optional(),
-  damCandidate: damCandidateInput.optional()
+  tjCandidate: tjSongCandidateSchema.optional(),
+  damCandidate: damSongCandidateSchema.optional()
 }).refine((value) => Boolean(value.tjCandidate || value.damCandidate || (value.title && value.artist)), {
   message: "title and artist are required unless tjCandidate or damCandidate is supplied"
 });
@@ -226,16 +174,6 @@ function failure(error: unknown) {
     content: [{ type: "text" as const, text: JSON.stringify(data) }],
     structuredContent: data
   };
-}
-
-function validationError(error: { issues: unknown }): never {
-  throw Object.assign(new Error("입력 형식이 올바르지 않아."), { code: "VALIDATION_ERROR", issues: error.issues });
-}
-
-function sharedParse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: unknown } } }, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) validationError(parsed.error);
-  return parsed.data;
 }
 
 function guarded(authInfo: AuthInfo | undefined, toolName: McpToolName): McpVerifiedPrincipal {
@@ -370,13 +308,12 @@ function registerTools(
   }, (input) => runTrackedTool(lifecycle, async () => {
     try {
       const principal = guarded(authInfo, "record_performance");
-      const parsed = sharedParse(performanceCreateRequestSchema, { ...input, keySelection: input.keySelection });
       return result(await options.service.createPerformance(principal.actor, {
-        songId: parsed.songId,
-        performedAt: parsed.performedAt,
-        keySelection: parsed.keySelection,
-        memo: parsed.memo,
-        clientRequestId: parsed.clientRequestId
+        songId: input.songId,
+        performedAt: input.performedAt,
+        keySelection: input.keySelection,
+        memo: input.memo,
+        clientRequestId: input.clientRequestId
       }));
     } catch (error) {
       return failure(error);
@@ -390,11 +327,10 @@ function registerTools(
   }, (input) => runTrackedTool(lifecycle, async () => {
     try {
       const principal = guarded(authInfo, "cancel_performance");
-      const parsed = sharedParse(performanceCancelRequestSchema, input);
       return result(await options.service.cancelPerformance(principal.actor, {
-        performanceId: parsed.performanceId,
-        expectedVersion: parsed.expectedVersion ?? 1,
-        clientRequestId: parsed.clientRequestId
+        performanceId: input.performanceId,
+        expectedVersion: input.expectedVersion,
+        clientRequestId: input.clientRequestId
       }));
     } catch (error) {
       return failure(error);
@@ -409,18 +345,13 @@ function registerTools(
     try {
       const principal = guarded(authInfo, "create_song");
       if (input.damCandidate) {
-        const candidate = sharedParse(damSongCandidateSchema, input.damCandidate);
-        return result(await options.service.createDamSong(principal.actor, candidate, input.clientRequestId));
+        return result(await options.service.createDamSong(principal.actor, input.damCandidate, input.clientRequestId));
       }
       if (input.tjCandidate) {
-        const candidate = sharedParse(tjSongCandidateSchema, input.tjCandidate);
-        return result(await options.service.createTjSong(principal.actor, candidate, input.clientRequestId));
+        return result(await options.service.createTjSong(principal.actor, input.tjCandidate, input.clientRequestId));
       }
-      const parsed = sharedParse(songCreateRequestSchema, {
+      const parsed = songCreateRequestSchema.parse({
         ...input,
-        title: input.title,
-        artist: input.artist,
-        clientRequestId: input.clientRequestId,
         createdByName: principal.actor.displayName ?? principal.actor.email,
         updatedByName: principal.actor.displayName ?? principal.actor.email
       });
@@ -437,11 +368,9 @@ function registerTools(
   }, (input) => runTrackedTool(lifecycle, async () => {
     try {
       const principal = guarded(authInfo, "update_song");
-      const id = input.id ?? input.songId;
-      const parsed = sharedParse(songUpdateRequestSchema, {
+      const parsed = songUpdateRequestSchema.parse({
         ...input,
-        id,
-        clientRequestId: input.clientRequestId,
+        id: input.id ?? input.songId,
         updatedByName: principal.actor.displayName ?? principal.actor.email
       });
       return result(await options.service.updateSong(principal.actor, parsed));
@@ -457,14 +386,9 @@ function registerTools(
   }, (input) => runTrackedTool(lifecycle, async () => {
     try {
       const principal = guarded(authInfo, "delete_song");
-      const inputParsed = sharedParse(deleteSongInput, input);
-      const parsed = sharedParse(songDeleteRequestSchema, {
-        songId: inputParsed.id ?? inputParsed.songId ?? "",
-        clientRequestId: inputParsed.clientRequestId
-      });
       return result(await options.service.deleteSong(principal.actor, {
-        id: parsed.songId,
-        clientRequestId: parsed.clientRequestId
+        id: (input.id ?? input.songId)!,
+        clientRequestId: input.clientRequestId
       }));
     } catch (error) {
       return failure(error);
