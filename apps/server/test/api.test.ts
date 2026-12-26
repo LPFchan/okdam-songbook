@@ -356,6 +356,61 @@ describe("same-origin server surface", () => {
 
   });
 
+  it("preserves omitted fields on PATCH /api/songs/:id", async () => {
+    const headers = { Origin: origin, "Content-Type": "application/json", "X-Songbook-Owner-Subject": "legacy-email:allowed@example.com" };
+    const server = app({
+      sessionResolver: async () => ({ email: "allowed@example.com", displayName: "마리" }),
+      roleResolver: createCommonAuthRoleResolver()
+    });
+    const createdResponse = await server.request(request("/api/songs", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        tjNumber: "12345",
+        damNumber: "1472-59",
+        title: "Original",
+        titleReadingKo: "오리지널",
+        artist: "Artist",
+        artistReadingKo: "아티스트",
+        country: "일본",
+        recommendedKey: { baseMode: "female", offset: 2 },
+        performerIds: ["marie", "yeowool"],
+        memo: "keep this memo",
+        sourceType: "manual",
+        sourceReference: "ref-1",
+        createdByName: "마리",
+        updatedByName: "마리",
+        clientRequestId: crypto.randomUUID()
+      })
+    }));
+    expect(createdResponse.status).toBe(200);
+    const created = (await createdResponse.json()).data;
+
+    const patchedResponse = await server.request(request(`/api/songs/${created.id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ title: "Renamed", clientRequestId: crypto.randomUUID() })
+    }));
+    expect(patchedResponse.status).toBe(200);
+    expect((await patchedResponse.json()).data).toMatchObject({
+      id: created.id,
+      tjNumber: "12345",
+      damNumber: "1472-59",
+      title: "Renamed",
+      titleReadingKo: "오리지널",
+      artist: "Artist",
+      artistReadingKo: "아티스트",
+      country: "일본",
+      recommendedKey: { baseMode: "female", offset: 2 },
+      performerIds: ["marie", "yeowool"],
+      memo: "keep this memo",
+      sourceType: "manual",
+      sourceReference: "ref-1",
+      createdByName: "마리",
+      updatedByName: "마리"
+    });
+  });
+
   it("returns the browser session contract with name and expiry fields", async () => {
     const server = app({
       sessionResolver: async () => ({ id: "session-1", email: "allowed@example.com", displayName: "Allowed", expiresAt: "2026-08-14T00:00:00.000Z" }),

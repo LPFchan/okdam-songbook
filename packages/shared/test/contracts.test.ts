@@ -57,6 +57,43 @@ describe("single-server contracts", () => {
     expect(conflictDetailsSchema.parse({ reason: "version-mismatch", currentVersion: 3, requestVersion: 2 }).reason).toBe("version-mismatch");
   });
 
+  it("keeps omitted fields absent in partial song updates while applying defaults on create", () => {
+    const validId = "00000000-0000-4000-8000-000000000001";
+    const partial = songUpdateRequestSchema.parse({ id: "song-1", title: "New", clientRequestId: validId });
+    expect(partial).toEqual({ id: "song-1", title: "New", clientRequestId: validId });
+    expect(Object.keys(partial).sort()).toEqual(["clientRequestId", "id", "title"]);
+
+    const withPerformers = songUpdateRequestSchema.parse({
+      id: "song-1",
+      performerIds: ["marie", "marie", "yeowool"],
+      clientRequestId: validId
+    });
+    expect(withPerformers).toEqual({
+      id: "song-1",
+      performerIds: ["marie", "yeowool"],
+      clientRequestId: validId
+    });
+
+    const created = songCreateRequestSchema.parse({ title: "Song", artist: "Artist", clientRequestId: validId });
+    expect(created).toMatchObject({
+      tjNumber: "",
+      damNumber: "",
+      title: "Song",
+      titleReadingKo: "",
+      artist: "Artist",
+      artistReadingKo: "",
+      country: "",
+      recommendedKey: null,
+      performerIds: [],
+      memo: "",
+      sourceType: "",
+      sourceReference: "",
+      createdByName: "",
+      updatedByName: "",
+      clientRequestId: validId
+    });
+  });
+
   it("models stateless MCP negotiation with required bearer authentication", () => {
     expect(mcpScopeSetSchema.parse(["songbook:read", "songbook:read"])).toEqual(["songbook:read"]);
     expect(mcpScopeSetSchema.safeParse(["songbook:admin"]).success).toBe(false);
