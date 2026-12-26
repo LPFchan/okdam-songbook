@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sampleSongs } from "@songbook/shared";
+import { sampleSongs } from "@songbook/shared/sample";
 import SongCard from "../lib/components/SongCard.svelte";
 
 const song = sampleSongs[0]!;

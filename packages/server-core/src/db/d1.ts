@@ -1,16 +1,19 @@
-import type { SqlExecutor, SqliteStatement, SqlRunResult, SongbookDatabaseBase } from "./sql.js";
+import type { SqlBatchStatement, SqlExecutor, SqliteStatement, SqlRow, SqlRunResult, SongbookDatabaseBase } from "./sql.js";
 
 /** Structural subset of the Cloudflare D1 binding used by the Worker. */
 export interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
-  first<T = Record<string, unknown>>(): Promise<T | null>;
-  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  first<T = SqlRow>(): Promise<T | null>;
+  all<T = SqlRow>(): Promise<{ results: T[] }>;
   run(): Promise<{ meta?: { changes?: number } }>;
 }
 
 export interface D1DatabaseLike {
   prepare(sql: string): D1PreparedStatementLike;
+  batch(statements: D1PreparedStatementLike[]): Promise<unknown[]>;
 }
+
+const D1_MAX_BATCH_STATEMENTS = 100;
 
 function sanitize(value: unknown): unknown {
   if (value === undefined) return null;
@@ -30,13 +33,13 @@ class D1Statement implements SqliteStatement {
     return { changes: Number(result.meta?.changes ?? 0) };
   }
 
-  async get<T>(...params: unknown[]): Promise<T | undefined> {
-    const row = await this.bound(params).first<T>();
+  async get(...params: unknown[]): Promise<SqlRow | undefined> {
+    const row = await this.bound(params).first<SqlRow>();
     return row === null ? undefined : row;
   }
 
-  async all<T>(...params: unknown[]): Promise<T[]> {
-    const result = await this.bound(params).all<T>();
+  async all(...params: unknown[]): Promise<SqlRow[]> {
+    const result = await this.bound(params).all<SqlRow>();
     return result.results;
   }
 }
@@ -64,6 +67,14 @@ class D1Executor implements SqlExecutor {
 
   prepare(sql: string): SqliteStatement {
     return new D1Statement(this.d1.prepare(sql));
+  }
+
+  async batch(statements: readonly SqlBatchStatement[]): Promise<void> {
+    if (!statements.length) return;
+    for (let offset = 0; offset < statements.length; offset += D1_MAX_BATCH_STATEMENTS) {
+      const chunk = statements.slice(offset, offset + D1_MAX_BATCH_STATEMENTS);
+      await this.d1.batch(chunk.map(({ sql, params = [] }) => this.d1.prepare(sql).bind(...params.map(sanitize))));
+    }
   }
 
   async transaction<T>(operation: () => Promise<T> | T): Promise<T> {

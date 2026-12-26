@@ -2,7 +2,6 @@ export * from "./key.js";
 export * from "./normalize.js";
 export * from "./performers.js";
 export * from "./permissions.js";
-export * from "./sample.js";
 export * from "./schemas.js";
 export * from "./search.js";
 export * from "./country.js";

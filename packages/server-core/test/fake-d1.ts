@@ -22,10 +22,10 @@ export function fakeD1(schemaSql: string = initSql): D1DatabaseLike & { raw: Dat
   db.pragma("foreign_keys = ON");
   db.exec(schemaSql);
   const totalChanges = () => Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
-  const statement = (sql: string): D1PreparedStatementLike => {
-    let bound: unknown[] = [];
+  const entries = new WeakMap<D1PreparedStatementLike, { sql: string; bound: unknown[] }>();
+  const statement = (sql: string, bound: unknown[] = []): D1PreparedStatementLike => {
     const self: D1PreparedStatementLike = {
-      bind(...values: unknown[]) { bound = values; return self; },
+      bind(...values: unknown[]) { return statement(sql, values); },
       async first<T>() { return (db.prepare(sql).get(...(bound as never[])) ?? null) as T | null; },
       async all<T>() { return { results: db.prepare(sql).all(...(bound as never[])) as T[] }; },
       async run() {
@@ -35,9 +35,23 @@ export function fakeD1(schemaSql: string = initSql): D1DatabaseLike & { raw: Dat
         return { meta: { changes: totalChanges() - before } };
       }
     };
+    entries.set(self, { sql, bound });
     return self;
   };
-  return { prepare: statement, raw: db };
+  const runBatch = db.transaction((statements: D1PreparedStatementLike[]) => statements.map((item) => {
+    const entry = entries.get(item);
+    if (!entry) throw new Error("Statement does not belong to this D1 instance.");
+    const compiled = db.prepare(entry.sql);
+    if (compiled.reader) return { results: compiled.all(...(entry.bound as never[])) };
+    const before = totalChanges();
+    compiled.run(...(entry.bound as never[]));
+    return { meta: { changes: totalChanges() - before } };
+  }));
+  return {
+    prepare: (sql: string) => statement(sql),
+    batch: async (statements: D1PreparedStatementLike[]) => runBatch(statements),
+    raw: db
+  };
 }
 
 export function openFakeDatabase(): D1SongbookDatabase {

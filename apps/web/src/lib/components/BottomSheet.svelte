@@ -88,9 +88,8 @@
   let lastY = 0;
   let lastAt = 0;
   let velocity = 0; // px per ms, positive = downward
-  // The sheet's offset from rest, tracked continuously across the gesture so
-  // the move handler can be incremental. Positive = pulled down, negative =
-  // rubber-banded up.
+  // The sheet's downward offset from rest (>= 0), tracked continuously across
+  // the gesture so the move handler can be incremental.
   let panelOffset = 0;
 
   // One inline spring, integrated by the driver loop, powers entrance,
@@ -135,24 +134,6 @@
   }
 
   const FLING_VELOCITY = 0.5; // px/ms
-
-  function maxRubberBand() {
-    return Math.min(window.innerHeight * 0.12, 90);
-  }
-
-  function rubberBand(raw: number) {
-    const max = maxRubberBand();
-    return -(max * (1 - Math.exp(raw / max)));
-  }
-
-  // Inverse of rubberBand: given a (negative) banded offset, recover how far
-  // the finger has logically traveled past the edge, so continued pulls keep
-  // accumulating smoothly instead of jumping.
-  function rubberBandInverse(banded: number) {
-    const max = maxRubberBand();
-    const ratio = Math.min(0.9999, -banded / max);
-    return max * Math.log(1 - ratio); // <= 0
-  }
 
   function dismissDistance() {
     return (panel?.offsetHeight ?? window.innerHeight) + 48;
@@ -318,11 +299,10 @@
       remaining = remaining - (current - wanted);
     }
 
-    // Whatever the content could not absorb moves the sheet. Upward past the
-    // top rubber-bands; downward is free.
+    // Whatever the content could not absorb moves the sheet downward, clamped
+    // at rest (0) so upward pulls never lift the sheet off the viewport bottom.
     if (remaining !== 0) {
-      let next = panelOffset + remaining;
-      if (next < 0) next = panelOffset >= 0 ? rubberBand(remaining) : rubberBand(rubberBandInverse(panelOffset) + remaining);
+      const next = Math.max(0, panelOffset + remaining);
       panelOffset = next;
       if (settling) {
         if (next <= 0) {
@@ -359,17 +339,13 @@
       dismiss(fling);
       return;
     }
-    // Release above the rubber-band ceiling lands back on the band, not on
-    // zero, so the sheet never jumps past where the finger left it.
-    const bandFloor = rubberBand(-maxRubberBand());
-    const target = released < bandFloor ? bandFloor : 0;
-    if (reducedMotion) {
-      motion.settle = target;
-      ensureDriver();
-      motion.settle = null;
+    if (reducedMotion || released === 0) {
+      liveOffset = 0;
+      offset = 0;
+      backdropOpacity = 1;
       return;
     }
-    startInline("settle", released, fling * 1000, target);
+    startInline("settle", released, fling * 1000, 0);
   }
 
   onMount(() => {

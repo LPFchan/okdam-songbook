@@ -54,7 +54,7 @@ function matches(record: IdempotencyKeyRow, input: IdempotencyClaimInput): boole
 
 export function createIdempotencyRepository(sqlite: SqlExecutor): IdempotencyRepository {
   const rowForKey = async (key: string): Promise<IdempotencyKeyRow | null> => {
-    const row = await sqlite.prepare("SELECT * FROM idempotency_keys WHERE key=?").get<Record<string, unknown>>(key);
+    const row = await sqlite.prepare("SELECT * FROM idempotency_keys WHERE key=?").get(key);
     return row ? mapRow(row) : null;
   };
   return {

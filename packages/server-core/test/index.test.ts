@@ -30,7 +30,7 @@ function song(overrides: Partial<Song> = {}): Song {
 
 describe("D1 storage foundation", () => {
   it("creates the expected query indexes", async () => {
-    const names = (await database.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index'").all<{ name: string }>()).map((row) => row.name);
+    const names = (await database.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index'").all()).map((row) => String(row.name));
     expect(names).toEqual(expect.arrayContaining([
       "songs_updated_at_idx",
       "song_favorites_song_idx",
@@ -107,7 +107,21 @@ describe("D1 storage foundation", () => {
     expect((await songs.get("song-1"))?.performanceCount).toBe(1);
     expect((await songs.get("song-1"))?.lastPerformedAt).toBe("2026-08-13T04:00:00.000Z");
     const audit = createAuditRepository(database.sqlite);
-    await audit.append({ entityType: "song", entityId: "song-1", action: "create", beforeJson: null, afterJson: '{"id":"song-1"}', actorEmail: "allowed@example.com", actorName: "Allowed", actorRole: "allowed", createdAt: "2026-08-13T00:00:00.000Z", clientRequestId: "request-1", entityVersionBefore: null, entityVersionAfter: 1 });
-    expect(await audit.list("song", "song-1")).toHaveLength(1);
+    const auditId = await audit.append({ entityType: "song", entityId: "song-1", action: "create", beforeJson: null, afterJson: '{"id":"song-1"}', actorEmail: "allowed@example.com", actorName: "Allowed", actorRole: "allowed", createdAt: "2026-08-13T00:00:00.000Z", clientRequestId: "request-1", entityVersionBefore: null, entityVersionAfter: 1 });
+    expect(await audit.list("song", "song-1")).toEqual([{
+      id: auditId,
+      entityType: "song",
+      entityId: "song-1",
+      action: "create",
+      beforeJson: null,
+      afterJson: '{"id":"song-1"}',
+      actorEmail: "allowed@example.com",
+      actorName: "Allowed",
+      actorRole: "allowed",
+      createdAt: "2026-08-13T00:00:00.000Z",
+      clientRequestId: "request-1",
+      entityVersionBefore: null,
+      entityVersionAfter: 1
+    }]);
   });
 });

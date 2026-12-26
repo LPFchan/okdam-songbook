@@ -176,7 +176,7 @@ describe("BottomSheet motion", () => {
     expect(scrollTop).toBeGreaterThan(0);
   });
 
-  it("rubber-bands the sheet when pulling up past the bottom of the content", { timeout: 15000 }, async () => {
+  it("stays anchored at rest when pulling up past the bottom of the content", { timeout: 15000 }, async () => {
     render(BottomSheet, {
       props: { title: "Test", onClose: vi.fn(), children: body }
     });
@@ -196,15 +196,14 @@ describe("BottomSheet motion", () => {
 
     sheet.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 400, bubbles: true }));
     // Pull up: content is at the bottom so it cannot absorb the travel; the
-    // sheet should rubber-band upward (offset goes negative).
+    // sheet stays clamped at rest (offset = 0) instead of lifting off the bottom edge.
     for (let i = 1; i <= 5; i++) {
       window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, clientX: 200, clientY: 400 - i * 20, bubbles: true }));
       await new Promise((r) => setTimeout(r, 30));
     }
-    // transform is only set when offset > 0; a rubber-banded (negative) offset
-    // clears it, but motion.drag still holds the value. Assert via offset sign:
-    // the sheet must NOT be dismissed and the content must not have scrolled.
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 300, bubbles: true }));
     expect(scrollTop).toBe(600); // content could not scroll further
+    expect(sheet.style.transform).toBe("");
     // The component is still mounted (not dismissed by an upward pull).
     expect(document.querySelector(".bottom-sheet")).toBeTruthy();
     cleanup();

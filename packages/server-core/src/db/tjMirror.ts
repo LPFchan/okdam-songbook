@@ -1,4 +1,4 @@
-import type { SqlExecutor } from "./sql.js";
+import type { SqlBatchStatement, SqlExecutor } from "./sql.js";
 import { tjSearchResultSchema, type TjSearchResult } from "@songbook/shared";
 
 export interface TjMirrorSnapshot {
@@ -67,34 +67,45 @@ const SELECT_MEMBERSHIP_SQL = "SELECT r.result_position, s.tj_number, s.title, s
 export function createTjSearchMirror(sqlite: SqlExecutor): TjSearchMirror {
   return {
     get: async (queryKey) => {
-      const query = await sqlite.prepare("SELECT * FROM tj_mirror_queries WHERE query_key=?").get<Record<string, unknown>>(queryKey);
+      const query = await sqlite.prepare("SELECT * FROM tj_mirror_queries WHERE query_key=?").get(queryKey);
       if (!query) return null;
-      const rows = await sqlite.prepare(SELECT_MEMBERSHIP_SQL).all<Record<string, unknown>>(queryKey);
+      const rows = await sqlite.prepare(SELECT_MEMBERSHIP_SQL).all(queryKey);
       if (rows.some((row) => row.tj_number === null || row.tj_number === undefined)) return null;
       return parseSnapshot(query, rows);
     },
     replace: async (result, checkedAt, attemptedAt) => {
-      await sqlite.transaction(async () => {
-        for (const candidate of result.candidates) {
-          await sqlite.prepare(UPSERT_SONG_SQL).run(candidate.tjNumber, candidate.title, candidate.artist, candidate.lyricist, candidate.composer, checkedAt, checkedAt);
-        }
-        await sqlite.prepare(UPSERT_QUERY_SQL).run(result.sourceUrl, result.query, result.searchType, result.nation, result.page, result.pageSize, result.hasMore ? 1 : 0, result.sourceUrl, checkedAt, attemptedAt);
-        await sqlite.prepare("DELETE FROM tj_mirror_query_results WHERE query_key=?").run(result.sourceUrl);
-        const insert = sqlite.prepare("INSERT INTO tj_mirror_query_results (query_key,tj_number,result_position) VALUES (?,?,?)");
-        const seen = new Set<string>();
-        let index = 0;
-        for (const candidate of result.candidates) {
-          if (seen.has(candidate.tjNumber)) continue;
-          seen.add(candidate.tjNumber);
-          await insert.run(result.sourceUrl, candidate.tjNumber, index);
-          index += 1;
-        }
+      const statements: SqlBatchStatement[] = [];
+      for (const candidate of result.candidates) {
+        statements.push({
+          sql: UPSERT_SONG_SQL,
+          params: [candidate.tjNumber, candidate.title, candidate.artist, candidate.lyricist, candidate.composer, checkedAt, checkedAt]
+        });
+      }
+      statements.push({
+        sql: UPSERT_QUERY_SQL,
+        params: [result.sourceUrl, result.query, result.searchType, result.nation, result.page, result.pageSize, result.hasMore ? 1 : 0, result.sourceUrl, checkedAt, attemptedAt]
       });
+      statements.push({
+        sql: "DELETE FROM tj_mirror_query_results WHERE query_key=?",
+        params: [result.sourceUrl]
+      });
+      const seen = new Set<string>();
+      let index = 0;
+      for (const candidate of result.candidates) {
+        if (seen.has(candidate.tjNumber)) continue;
+        seen.add(candidate.tjNumber);
+        statements.push({
+          sql: "INSERT INTO tj_mirror_query_results (query_key,tj_number,result_position) VALUES (?,?,?)",
+          params: [result.sourceUrl, candidate.tjNumber, index]
+        });
+        index += 1;
+      }
+      await sqlite.batch(statements);
     },
     recordFailure: async (queryKey, attemptedAt, code) => {
       const result = await sqlite.prepare("UPDATE tj_mirror_queries SET last_attempted_at=?, last_error_code=?, consecutive_failures=consecutive_failures+1 WHERE query_key=?").run(attemptedAt, code, queryKey);
       if (result.changes !== 1) return null;
-      const row = await sqlite.prepare("SELECT consecutive_failures FROM tj_mirror_queries WHERE query_key=?").get<{ consecutive_failures: number }>(queryKey);
+      const row = await sqlite.prepare("SELECT consecutive_failures FROM tj_mirror_queries WHERE query_key=?").get(queryKey);
       return row ? Number(row.consecutive_failures) : null;
     }
   };

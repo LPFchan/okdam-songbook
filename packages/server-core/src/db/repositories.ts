@@ -1,5 +1,5 @@
 import type { Song, Performance, RecommendedKey } from "@songbook/shared";
-import type { SqlExecutor } from "./sql.js";
+import type { SqlExecutor, SqlRow } from "./sql.js";
 
 export interface AuditEventRow {
   id: string;
@@ -27,6 +27,32 @@ function parseJson<T>(value: unknown, fallback: T): T {
 
 function nullableString(value: unknown): string | undefined {
   return value === null || value === undefined ? undefined : String(value);
+}
+
+function nullableText(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function nullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+export function auditEventFromRow(row: SqlRow): AuditEventRow {
+  return {
+    id: String(row.id),
+    entityType: String(row.entity_type),
+    entityId: String(row.entity_id),
+    action: String(row.action),
+    beforeJson: nullableText(row.before_json),
+    afterJson: nullableText(row.after_json),
+    actorEmail: String(row.actor_email),
+    actorName: String(row.actor_name),
+    actorRole: nullableText(row.actor_role),
+    createdAt: String(row.created_at),
+    clientRequestId: nullableText(row.client_request_id),
+    entityVersionBefore: nullableNumber(row.entity_version_before),
+    entityVersionAfter: nullableNumber(row.entity_version_after)
+  };
 }
 export function songFromRow(row: RawSong, displayNameForEmail: (email: string) => string = () => ""): Song {
   const performances = Number(row.performance_count ?? 0);
@@ -75,10 +101,10 @@ export function createSongRepository(sqlite: SqlExecutor, displayNameForEmail: (
   const select = SONG_SELECT;
   const map = (row: RawSong) => songFromRow(row, displayNameForEmail);
   return {
-    list: async (options = {}) => (await sqlite.prepare(select + " " + (options.includeDeleted ? "" : "WHERE s.deleted_at IS NULL ") + "ORDER BY s.updated_at DESC").all<RawSong>()).map(map),
-    get: async (id) => { const row = await sqlite.prepare(select + " WHERE s.id=?").get<RawSong>(id); return row ? map(row) : null; },
-    getByTjNumber: async (tjNumber) => { const row = await sqlite.prepare(select + " WHERE s.tj_number=?").get<RawSong>(tjNumber); return row ? map(row) : null; },
-    getByDamNumber: async (damNumber) => { const row = await sqlite.prepare(select + " WHERE s.dam_number=?").get<RawSong>(damNumber); return row ? map(row) : null; },
+    list: async (options = {}) => (await sqlite.prepare(select + " " + (options.includeDeleted ? "" : "WHERE s.deleted_at IS NULL ") + "ORDER BY s.updated_at DESC").all()).map(map),
+    get: async (id) => { const row = await sqlite.prepare(select + " WHERE s.id=?").get(id); return row ? map(row) : null; },
+    getByTjNumber: async (tjNumber) => { const row = await sqlite.prepare(select + " WHERE s.tj_number=?").get(tjNumber); return row ? map(row) : null; },
+    getByDamNumber: async (damNumber) => { const row = await sqlite.prepare(select + " WHERE s.dam_number=?").get(damNumber); return row ? map(row) : null; },
     findDuplicate: async (input, excludeId, options = {}) => {
       const values: unknown[] = [];
       const clauses: string[] = [];
@@ -88,7 +114,7 @@ export function createSongRepository(sqlite: SqlExecutor, displayNameForEmail: (
       const exclusion = excludeId ? " AND s.id<>?" : "";
       if (excludeId) values.push(excludeId);
       const deleted = options.includeDeleted ? "" : " AND s.deleted_at IS NULL";
-      const row = await sqlite.prepare(select + " WHERE (" + clauses.join(" OR ") + ")" + exclusion + deleted + " LIMIT 1").get<RawSong>(...values);
+      const row = await sqlite.prepare(select + " WHERE (" + clauses.join(" OR ") + ")" + exclusion + deleted + " LIMIT 1").get(...values);
       return row ? map(row) : null;
     },
     insert: async (song) => { await sqlite.prepare(SONG_INSERT_SQL).run(...songValues(song)); },
@@ -117,9 +143,9 @@ export interface PerformanceRepository {
 export function createPerformanceRepository(sqlite: SqlExecutor): PerformanceRepository {
   const map = (row: RawPerformance | undefined) => row ? performanceFromRow(row) : null;
   return {
-    get: async (id) => map(await sqlite.prepare("SELECT * FROM performances WHERE id=?").get<RawPerformance>(id)),
-    getByClientRequestId: async (id) => map(await sqlite.prepare("SELECT * FROM performances WHERE client_request_id=?").get<RawPerformance>(id)),
-    listForSong: async (songId, includeCancelled = false) => (await sqlite.prepare("SELECT * FROM performances WHERE song_id=? " + (includeCancelled ? "" : "AND cancelled_at IS NULL ") + "ORDER BY performed_at DESC").all<RawPerformance>(songId)).map(performanceFromRow),
+    get: async (id) => map(await sqlite.prepare("SELECT * FROM performances WHERE id=?").get(id)),
+    getByClientRequestId: async (id) => map(await sqlite.prepare("SELECT * FROM performances WHERE client_request_id=?").get(id)),
+    listForSong: async (songId, includeCancelled = false) => (await sqlite.prepare("SELECT * FROM performances WHERE song_id=? " + (includeCancelled ? "" : "AND cancelled_at IS NULL ") + "ORDER BY performed_at DESC").all(songId)).map(performanceFromRow),
     insert: async (p) => { await sqlite.prepare("INSERT INTO performances (id,song_id,performed_at,key_selection_json,memo,created_by_email,created_by_name,created_at,cancelled_at,cancelled_by_email,client_request_id,version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(p.id, p.songId, p.performedAt, p.keySelection ? JSON.stringify(p.keySelection) : null, p.memo, p.createdByEmail || "", p.createdByName, p.createdAt, p.cancelledAt || null, null, p.clientRequestId, p.version); },
     cancel: async (id, expectedVersion, cancelledAt, email) => (await sqlite.prepare("UPDATE performances SET cancelled_at=?,cancelled_by_email=?,version=version+1 WHERE id=? AND version=? AND cancelled_at IS NULL").run(cancelledAt, email, id, expectedVersion)).changes === 1
   };
@@ -133,7 +159,7 @@ export interface FavoriteRepository {
 
 export function createFavoriteRepository(sqlite: SqlExecutor): FavoriteRepository {
   return {
-    listSongIds: async (subject) => (await sqlite.prepare("SELECT f.song_id FROM song_favorites f JOIN songs s ON s.id=f.song_id WHERE f.user_subject=? AND s.deleted_at IS NULL ORDER BY f.created_at DESC, f.song_id ASC").all<{ song_id: string }>(subject)).map((row) => row.song_id),
+    listSongIds: async (subject) => (await sqlite.prepare("SELECT f.song_id FROM song_favorites f JOIN songs s ON s.id=f.song_id WHERE f.user_subject=? AND s.deleted_at IS NULL ORDER BY f.created_at DESC, f.song_id ASC").all(subject)).map((row) => String(row.song_id)),
     has: async (subject, songId) => Boolean(await sqlite.prepare("SELECT 1 FROM song_favorites WHERE user_subject=? AND song_id=?").get(subject, songId)),
     set: async (subject, songId, favorite, createdAt) => {
       if (favorite) {
@@ -153,6 +179,6 @@ export interface AuditRepository {
 export function createAuditRepository(sqlite: SqlExecutor): AuditRepository {
   return {
     append: async (event) => { const id = event.id || crypto.randomUUID(); await sqlite.prepare("INSERT INTO audit_events (id,entity_type,entity_id,action,before_json,after_json,actor_email,actor_name,actor_role,created_at,client_request_id,entity_version_before,entity_version_after) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id, event.entityType, event.entityId, event.action, event.beforeJson, event.afterJson, event.actorEmail, event.actorName, event.actorRole, event.createdAt, event.clientRequestId, event.entityVersionBefore, event.entityVersionAfter); return id; },
-    list: async (entityType, entityId) => sqlite.prepare("SELECT * FROM audit_events " + (entityType ? "WHERE entity_type=? " : "") + (entityId ? (entityType ? "AND entity_id=? " : "WHERE entity_id=? ") : "") + "ORDER BY created_at ASC").all<AuditEventRow>(...([entityType, entityId].filter((v): v is string => Boolean(v))))
+    list: async (entityType, entityId) => (await sqlite.prepare("SELECT * FROM audit_events " + (entityType ? "WHERE entity_type=? " : "") + (entityId ? (entityType ? "AND entity_id=? " : "WHERE entity_id=? ") : "") + "ORDER BY created_at ASC").all(...([entityType, entityId].filter((v): v is string => Boolean(v))))).map(auditEventFromRow)
   };
 }
